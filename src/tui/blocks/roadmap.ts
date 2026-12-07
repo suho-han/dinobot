@@ -60,13 +60,14 @@ function runLine(tools: readonly ToolBlock[], width: number): string {
 const terminal = (block: ToolBlock): boolean => block.status === "done" || block.status === "error" || block.status === "cancelled";
 
 /**
- * Whether the turn has finished once: no call is still running, and either every call is terminal or the user already
- * moved past it (`closed`) — a `pending` leftover from an interrupted call can then never start, so it must not
- * swallow the whole turn. A call that is still running keeps the turn open even when a steer inserted a prompt after
- * it: that call is what the person is watching, and the track appears when it settles (or stays, once shown).
+ * Whether the turn has finished once: either every call is terminal or the user already moved past it (`closed`) — a
+ * `pending` leftover from an interrupted call can then never start, so it must not swallow the whole turn. While the
+ * thread is still running that turn (`live`), a call that is still running keeps it open even when a steer inserted a
+ * prompt after it: that call is what the person is watching, and the track appears when it settles (or stays, once
+ * shown). A turn whose run ended with a call left `running` (no result ever came) is over, not live.
  */
-export const turnFinished = (tools: readonly ToolBlock[], closed: boolean): boolean =>
-	tools.length > 0 && !tools.some((block) => block.status === "running") && (closed || tools.every(terminal));
+export const turnFinished = (tools: readonly ToolBlock[], closed: boolean, live: boolean): boolean =>
+	tools.length > 0 && (closed || tools.every(terminal)) && !(live && tools.some((block) => block.status === "running"));
 
 /**
  * The roadmap slot of one turn: its track line. Visibility is the transcript's call (see `turnFinished` and the

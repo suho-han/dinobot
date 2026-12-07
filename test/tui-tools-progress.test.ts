@@ -153,6 +153,7 @@ test("a user prompt starts a new roadmap track", () => {
 
 test("a turn the user moved past still leaves a track when a call never ran", () => {
 	const state = new ChatState();
+	openRun(state);
 	// 중단된 호출(steer): 실행되지 못한 pending 호출이 남아도 사용자가 다음 턴으로 넘어갔으면 그 턴은 끝난 것이다.
 	const skipped = tool("pending", "bash", { command: "echo skipped" });
 	const ran = tool("done", "bash", { command: "echo ran" });
@@ -231,6 +232,43 @@ test("the run ending closes the last track even when an interrupted call was lef
 	const text = plain(transcript);
 	expect(text).toContain("1/2");
 	expect(text).toContain("src/a.ts");
+});
+
+test("a turn whose run ended with a call still running still shows its track", () => {
+	// 중단으로 tool result가 끝내 오지 않으면 호출이 running인 채 런이 끝난다: 그 턴은 지나간 것이므로 줄을 남긴다.
+	const state = new ChatState();
+	openRun(state);
+	const stuck = tool("running", "bash", { command: "sleep 999" });
+	state.data.blocks.push(tool("done", "read", { path: "src/a.ts" }), stuck);
+	const transcript = new Transcript(state, defaultRenderers);
+	transcript.setToolsProgress("roadmap");
+	// 런이 살아 있는 동안에는 그 호출이 무엇인지 지켜보는 중이라 트랙이 없다.
+	expect(plain(transcript)).toBe("");
+	endRun(state);
+	// 런이 끝나면 running 잔여는 이력이다: 그 턴은 한 줄로 남는다.
+	expect(plain(transcript)).toContain("1/2");
+});
+
+test("sticky tracks are keyed by callId, so a reattached snapshot keeps them", () => {
+	const state = new ChatState();
+	const first = { ...tool("running", "bash", { command: "echo one" }), id: "row-1", callId: "call-1" };
+	openRun(state);
+	state.data.blocks.push(first);
+	const transcript = new Transcript(state, defaultRenderers);
+	transcript.setToolsProgress("roadmap");
+	first.status = "done";
+	first.version++;
+	state.data.dirty.add(first.id);
+	expect(plain(transcript)).toContain("1/1");
+	// 스냅샷 재접속: 같은 호출이 새 블록 id로 다시 들어오고 그 사이 다음 호출이 시작된다.
+	const replayFirst = { ...tool("done", "bash", { command: "echo one" }), id: "row-11", callId: "call-1" };
+	const next = { ...tool("running", "bash", { command: "sleep 5" }), id: "row-12", callId: "call-2" };
+	state.data.blocks.splice(0, state.data.blocks.length, replayFirst, next);
+	state.data.structure++;
+	// 블록 id가 전부 바뀌어도 sticky는 callId로 유지된다: 트랙이 사라졌다가 다시 나타나지 않는다.
+	const text = plain(transcript);
+	expect(text).toContain("1/2");
+	expect(text).toContain("echo one");
 });
 
 test("a track updates mid-session when its calls span several rows", () => {
